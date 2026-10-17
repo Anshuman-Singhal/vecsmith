@@ -1,0 +1,13 @@
+[project]
+name = "vecsmith"
+version = "0.1.0"
+description = "From-scratch HNSW vector search engine. Zero dependencies."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+vecsmith = "vecsmith.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
