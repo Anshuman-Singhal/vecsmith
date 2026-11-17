@@ -90,16 +90,45 @@ vecsmith/
   demo.sh       one-command full demo
 ```
 
-## What a recruiter should notice
+## Results
 
-The interesting part is not that it searches, it is that the numbers hold up:
-high recall@k against exact brute force with order-of-magnitude lower query
-latency, measured live by the benchmark instead of claimed in prose. The
-HNSW implementation follows the paper faithfully (including the neighbor
-heuristic most tutorials skip), the embedder is honest about being a lexical
-baseline with a clean seam for a real model, and the whole thing runs offline
-with no dependencies. That combination, correct algorithm plus measured
-tradeoffs plus clean seams, is what production retrieval work looks like.
+Measured with `bench` (60 queries, k=10, M=12, ef_construction=64, ef=64),
+pure Python on a single core:
+
+| Corpus | recall@10 | HNSW p50 / p99 | Brute force vs HNSW | Build cost |
+|---|---|---|---|---|
+| 960 docs (`./demo.sh`) | 1.000 | 2.7 / 3.3 ms | 3.8x slower | 23 ms/doc |
+| 4,056 docs | 1.000 | 4.9 / 8.1 ms | 8.3x slower | 31 ms/doc |
+
+Two things to read into this, and one thing not to:
+
+- **The gap widens with scale.** Query cost grows roughly logarithmically
+  for HNSW and linearly for brute force, so a 4x larger corpus took the
+  speedup from 3.8x to 8.3x. At these sizes brute force is still fine;
+  the index starts to earn its keep as the corpus grows.
+- **You pay at insert time.** Build cost is the tradeoff for fast queries,
+  and it grows with corpus size too, because every insert is itself a
+  graph search.
+- **Perfect recall here is an easy case.** The synthetic corpus has six
+  well-separated topics. Real embeddings are messier, so expect to trade
+  `ef` (latency) for recall, which is exactly what `bench` is for.
+
+## Design decisions and tradeoffs
+
+- **Lexical embedder, on purpose.** A neural model would retrieve better but
+  would add a dependency, a download, and nondeterminism. Hashed TF-IDF keeps
+  the index the subject of the project and keeps every run reproducible. The
+  `Embedder` interface is three methods, so swapping in a real model touches
+  nothing else.
+- **MD5 instead of Python's `hash()`.** Python salts `hash()` per process,
+  which would make a saved index map text to different features after a
+  restart. A stable hash makes persistence correct, not just convenient.
+- **The neighbor-selection heuristic, not just "M nearest."** Plain nearest
+  neighbors tend to link a node only to its own cluster, which strands
+  queries in the wrong region of the graph. The paper's heuristic keeps
+  diverse links, and that matters most on clustered data like this corpus.
+- **JSON persistence.** Slower and larger than a binary format, but you can
+  open the index and see the graph. For a learning tool, inspectability won.
 
 ## License
 
