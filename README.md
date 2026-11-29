@@ -2,7 +2,12 @@
 
 A from-scratch vector search engine: HNSW approximate nearest neighbors, a
 deterministic zero-dependency text embedder, and a CLI that indexes a corpus,
-answers queries, and benchmarks recall and latency against brute force.
+answers queries, and benchmarks topic recall and latency, with brute force
+timed as the latency baseline.
+
+For the full picture (component map, data flow, algorithm details, storage
+format, what the tests and bench do and do not establish, and known
+limitations), see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Why this exists
 
@@ -25,9 +30,11 @@ ANN index does and measure what it costs.
   soften collisions, and corpus-fit IDF weights. Deterministic across runs.
   It is a lexical baseline on purpose; the `Embedder` interface is three
   methods, so a neural model drops in without touching the index or CLI.
-- **Benchmark:** `bench` scores recall@k against brute force and reports
-  p50/p99 query latency, using topic labels in the demo corpus as ground
-  truth.
+- **Benchmark:** `bench` scores topic recall@k (returned documents sharing
+  the query's topic label count as relevant) and reports p50/p99 query
+  latency, with brute force timed as the latency baseline. Agreement with
+  brute-force results is measured separately, in the test suite. See
+  ARCHITECTURE.md for why that distinction matters.
 
 ## Run it
 
@@ -38,8 +45,8 @@ Python 3.9+, no dependencies, no API keys, works offline.
 ```
 
 That generates a 900-document, 6-topic synthetic corpus, builds the index,
-runs a sample query, benchmarks recall and latency vs brute force, and runs
-the test suite. Under two minutes end to end.
+runs a sample query, benchmarks topic recall and latency (brute force timed
+as the baseline), and runs the test suite. Under two minutes end to end.
 
 Or drive it yourself:
 
@@ -88,6 +95,7 @@ vecsmith/
     test_hnsw.py       recall, determinism, persistence, edge cases
     test_embed_cli.py  embedder properties + CLI end to end
   demo.sh       one-command full demo
+  ARCHITECTURE.md  deep dive: algorithms, storage, correctness, limits
 ```
 
 ## Results
@@ -95,12 +103,12 @@ vecsmith/
 Measured with `bench` (60 queries, k=10, M=12, ef_construction=64, ef=64),
 pure Python on a single core:
 
-| Corpus | recall@10 | HNSW p50 / p99 | Brute force vs HNSW | Build cost |
+| Corpus | topic recall@10 | HNSW p50 / p99 | Brute force vs HNSW | Build cost |
 |---|---|---|---|---|
 | 960 docs (`./demo.sh`) | 1.000 | 2.7 / 3.3 ms | 3.8x slower | 23 ms/doc |
 | 4,056 docs | 1.000 | 4.9 / 8.1 ms | 8.3x slower | 31 ms/doc |
 
-Two things to read into this, and one thing not to:
+Two things to read into this, and two things not to:
 
 - **The gap widens with scale.** Query cost grows roughly logarithmically
   for HNSW and linearly for brute force, so a 4x larger corpus took the
@@ -112,6 +120,11 @@ Two things to read into this, and one thing not to:
 - **Perfect recall here is an easy case.** The synthetic corpus has six
   well-separated topics. Real embeddings are messier, so expect to trade
   `ef` (latency) for recall, which is exactly what `bench` is for.
+- **The bench queries are not held out.** `gen_corpus.py` writes the query
+  documents into the same corpus file as the regular documents, and the
+  index step indexes all of it, so every bench query is in the index and
+  its nearest hit is itself. That inflates the topic recall above. Read
+  the correctness section of ARCHITECTURE.md before quoting the 1.000.
 
 ## Design decisions and tradeoffs
 
